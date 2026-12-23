@@ -150,3 +150,7 @@ Run the simulation with `.venv/bin/python tests/simulate.py`. It prints what hap
 ## Uninstall
 
 Turn off **Open with Apple Music**, log out in the app, quit it and delete it from `/Applications`. Then remove it from the Accessibility list and run `defaults delete local.ytradio`.
+
+## License
+
+[MIT](LICENSE)

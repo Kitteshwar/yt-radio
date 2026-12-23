@@ -1,0 +1,11 @@
+.venv/
+dist/
+__pycache__/
+*.log
+.DS_Store
+# never commit sign-in data
+*.json
+.env*
+*cookie*
+*secret*
+musicctl

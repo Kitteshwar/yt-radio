@@ -9,6 +9,7 @@ Pick a song, and YouTube Music decides what comes next. Each recommendation is m
 ## Features
 
 - **Start a radio** from a song name, a YouTube Music song or playlist link, or the song playing in Music
+- **Suggestions while you type**: click one, or use the arrow keys and Return
 - **My mix**, built from your YouTube Music home page (needs the optional login)
 - **Follows what you do in Music**: pausing pauses the radio, and playing another song makes it the new starting point
 - **Always route songs through the radio** (optional): any song you play in Music starts a radio
@@ -43,8 +44,7 @@ PYTHON=python3.13 ./build_app.sh
 Then install it:
 
 ```sh
-ditto "dist/YT Radio.app" "/Applications/YT Radio.app"
-open "/Applications/YT Radio.app"
+./install.sh
 ```
 
 The app is built for your Mac and uses the Python it was built with. If you remove or upgrade that Python, build again.
@@ -121,6 +121,7 @@ swiftc -O app/musicctl.swift -o musicctl
 | `app/main.swift` | Menu bar app and window |
 | `app/musicctl.swift` | Queues a song in Music |
 | `radio.py` | Recommendations, matching and the playback loop |
+| `suggest.py` | Song suggestions while typing |
 | `ytauth.py` | Login, history and likes |
 | `row.applescript`, `dblclick.js` | Backup way to start a song |
 | `build_app.sh` | Builds `dist/YT Radio.app` |

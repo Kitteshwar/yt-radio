@@ -262,13 +262,15 @@ def main():
     p.add_argument('song', nargs='?', help='song name, or a YouTube Music song/playlist link')
     p.add_argument('--current', action='store_true', help='start from the song playing in Music')
     p.add_argument('--likes', action='store_true', help='your mix: YouTube Music home page, or liked songs')
+    p.add_argument('--pick', help=argparse.SUPPRESS)       # a suggestion chosen in the app (JSON)
     p.add_argument('--country', default='IN'); p.add_argument('--dry-run', action='store_true'); p.add_argument('--json', action='store_true')
     a = p.parse_args(); JSON = a.json
-    if not (a.song or a.likes or a.current): p.error('give a song, a link, --likes or --current')
+    if not (a.song or a.likes or a.current or a.pick): p.error('give a song, a link, --likes or --current')
     yt = YTMusic(); me = signed_in(); song, first, seen = None, [], set()
     if a.current:
         if now()[0] != 'playing': sys.exit('Nothing is playing in Music.')
         song, name, seeds = current_song(yt)
+    elif a.pick: track = json.loads(a.pick); name, seeds, first = label(track), [track['videoId']], [track]
     else: name, seeds, *first = my_mix(me) if a.likes else find_seeds(yt, a.song, me)
     if not seeds: sys.exit('Nothing found on YouTube Music.')
     emit('seed', name)

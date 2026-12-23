@@ -10,7 +10,7 @@ PY=$(.venv/bin/python -c 'import sys,os; print(os.path.realpath(sys.executable))
 rm -rf "$A"; mkdir -p "$C/MacOS" "$C/Resources/lib"
 swiftc -O -parse-as-library -target "$T" app/main.swift -o "$C/MacOS/YTRadio"
 swiftc -O -target "$T" app/musicctl.swift -o "$C/Resources/musicctl"
-cp ytauth.py radio.py row.applescript dblclick.js "$C/Resources/"
+cp ytauth.py radio.py suggest.py row.applescript dblclick.js "$C/Resources/"
 "$PY" -m pip install -q --disable-pip-version-check --target "$C/Resources/lib" -r requirements.txt
 cat > "$C/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>

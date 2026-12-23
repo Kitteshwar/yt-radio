@@ -2,6 +2,17 @@ import SwiftUI
 import ApplicationServices
 import ServiceManagement
 
+/// A bundled Python script, ready to run.
+func python(_ args: [String]) -> Process {
+    let res = Bundle.main.resourcePath!, p = Process()
+    p.executableURL = URL(fileURLWithPath: Bundle.main.infoDictionary!["RadioPython"] as! String)
+    p.arguments = ["\(res)/\(args[0])"] + args.dropFirst()
+    p.currentDirectoryURL = URL(fileURLWithPath: NSTemporaryDirectory())
+    p.environment = ProcessInfo.processInfo.environment.merging(
+        ["PYTHONPATH": "\(res)/lib", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"]) { $1 }
+    return p
+}
+
 final class Radio: ObservableObject {
     @Published var seed = ""
     @Published var playing = ""
@@ -127,16 +138,6 @@ final class Radio: ObservableObject {
         do { try p.run(); task = p; running = true } catch { status = error.localizedDescription }
     }
 
-    private func python(_ args: [String]) -> Process {
-        let res = Bundle.main.resourcePath!, p = Process()
-        p.executableURL = URL(fileURLWithPath: Bundle.main.infoDictionary!["RadioPython"] as! String)
-        p.arguments = ["\(res)/\(args[0])"] + args.dropFirst()
-        p.currentDirectoryURL = URL(fileURLWithPath: NSTemporaryDirectory())
-        p.environment = ProcessInfo.processInfo.environment.merging(
-            ["PYTHONPATH": "\(res)/lib", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"]) { $1 }
-        return p
-    }
-
     func like() {
         let id = video, p = python(["ytauth.py", "like", id]), err = Pipe()
         p.standardOutput = Pipe(); p.standardError = err
@@ -180,12 +181,64 @@ final class Radio: ObservableObject {
     }
 }
 
+struct Suggestion: Decodable, Equatable { let title: String, artist: String, length: String, pick: String }
+
+/// Keeps one search helper running and asks it for songs while the user types.
+final class Suggester: ObservableObject {
+    private struct Answer: Decodable { let q: String, songs: [Suggestion] }
+    @Published var songs: [Suggestion] = []
+    private var task: Process?, input: FileHandle?, buffer = Data(), wanted = "", pending: DispatchWorkItem?
+
+    func type(_ text: String) {
+        pending?.cancel()
+        wanted = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+        guard wanted.count >= 2, !wanted.contains("://") else { songs = []; return }
+        let work = DispatchWorkItem { [weak self] in self?.ask() }
+        pending = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+    func clear() { pending?.cancel(); wanted = ""; songs = [] }
+
+    private func ask() {
+        if task?.isRunning != true { launch() }
+        try? input?.write(contentsOf: Data((wanted + "\n").utf8))
+    }
+    private func launch() {
+        let p = python(["suggest.py"]), i = Pipe(), o = Pipe()
+        p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice
+        _ = fcntl(i.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        buffer = Data()
+        o.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            DispatchQueue.main.async { if self?.task === p { self?.read(d) } }
+        }
+        do { try p.run(); task = p; input = i.fileHandleForWriting } catch { task = nil; input = nil }
+    }
+    private func read(_ d: Data) {
+        buffer.append(d)
+        while let n = buffer.firstIndex(of: 10) {
+            let line = Data(buffer[buffer.startIndex..<n]); buffer = Data(buffer[(n + 1)...])
+            if let a = try? JSONDecoder().decode(Answer.self, from: line), a.q == wanted { songs = a.songs }
+        }
+    }
+}
+
 struct Panel: View {
     @ObservedObject var radio: Radio
     @State private var text = ""
     @State private var showLogin = false
     @State private var confirmLogout = false
-    func go() { let t = text.trimmingCharacters(in: .whitespaces); if !t.isEmpty { radio.start(["--", t]) } }
+    @StateObject private var suggester = Suggester()
+    @State private var selected = -1
+    func pick(_ s: Suggestion) { text = ""; selected = -1; suggester.clear(); radio.start(["--pick", s.pick]) }
+    func move(_ by: Int) -> KeyPress.Result {
+        guard !suggester.songs.isEmpty else { return .ignored }
+        selected = max(-1, min(suggester.songs.count - 1, selected + by)); return .handled
+    }
+    func go() {
+        if suggester.songs.indices.contains(selected) { pick(suggester.songs[selected]); return }
+        let t = text.trimmingCharacters(in: .whitespaces); if !t.isEmpty { text = ""; suggester.clear(); radio.start(["--", t]) }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if radio.auth == "out" || radio.auth == "none" {
@@ -217,7 +270,26 @@ struct Panel: View {
             }
             HStack {
                 TextField("Song, or YouTube Music link", text: $text).textFieldStyle(.roundedBorder).onSubmit(go)
+                    .onChange(of: text) { selected = -1; suggester.type(text) }
+                    .onKeyPress(.downArrow) { move(1) }.onKeyPress(.upArrow) { move(-1) }
                 Button("Start", action: go).disabled(text.isEmpty)
+            }
+            if !suggester.songs.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(suggester.songs.enumerated()), id: \.offset) { i, s in
+                        Button { pick(s) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(s.title).lineLimit(1)
+                                    Text(s.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer()
+                                Text(s.length).font(.caption).foregroundStyle(.secondary)
+                            }.padding(.horizontal, 8).padding(.vertical, 4).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .background(i == selected ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                    }
+                }.background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
             }
             HStack {
                 Button("My mix") { radio.start(["--likes"]) }.help("From your YouTube Music home page, or your liked songs")
